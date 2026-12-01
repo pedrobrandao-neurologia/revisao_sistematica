@@ -1,0 +1,579 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Triador</title>
+<meta name="description" content="Triagem e deduplicação de registros para revisão sistemática, com dois revisores, modo cego e kappa de Cohen. Os dados ficam no navegador.">
+<meta name="theme-color" content="#0b6b62">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icons/icon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="icons/icon-192.png">
+<style>
+:root{
+  /* layout: barra superior com revisor e progresso, abas, e na triagem duas colunas (lista à esquerda, registro à direita) */
+  --bg:#f3f5f4; --panel:#ffffff; --ink:#1b2725; --muted:#5b6966; --line:#d3dbd9;
+  --accent:#0b6b62; --accent-ink:#ffffff;
+  --inc:#1d7a3e; --may:#9a5c00; --exc:#b3261e; --hl-inc:#d5efdd; --hl-exc:#fbdad7;
+  --body:system-ui,-apple-system,"Segoe UI",Roboto,"Helvetica Neue",Arial,sans-serif;
+  --mono:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;
+}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){color-scheme:dark;
+  --bg:#0f1514; --panel:#172120; --ink:#e3ebe9; --muted:#98a7a4; --line:#2b3937;
+  --accent:#4fc3b4; --accent-ink:#06211d; --inc:#6fcf8b; --may:#f0b250; --exc:#f28b82; --hl-inc:#1e4a2f; --hl-exc:#5a2521;}}
+:root[data-theme="dark"]{color-scheme:dark;
+  --bg:#0f1514; --panel:#172120; --ink:#e3ebe9; --muted:#98a7a4; --line:#2b3937;
+  --accent:#4fc3b4; --accent-ink:#06211d; --inc:#6fcf8b; --may:#f0b250; --exc:#f28b82; --hl-inc:#1e4a2f; --hl-exc:#5a2521;}
+*{box-sizing:border-box}
+html,body{height:100%;margin:0}
+body{background:var(--bg);color:var(--ink);font:15px/1.45 var(--body);display:flex;flex-direction:column}
+button,input,select,textarea{font:inherit;color:inherit}
+button,.btn{border:1px solid var(--line);background:var(--panel);border-radius:6px;padding:6px 10px;cursor:pointer}
+button:hover,.btn:hover{border-color:var(--accent)}
+button:focus-visible,.btn:focus-within,input:focus-visible,select:focus-visible,textarea:focus-visible,li:focus-visible{outline:2px solid var(--accent);outline-offset:1px}
+button.pri,.btn.pri{background:var(--accent);color:var(--accent-ink);border-color:var(--accent)}
+a{color:var(--accent)}
+input,select,textarea{border:1px solid var(--line);background:var(--panel);border-radius:6px;padding:5px 8px}
+.muted{color:var(--muted)} .mono{font-family:var(--mono);font-size:.85em}
+.top{display:flex;flex-wrap:wrap;gap:10px 14px;align-items:center;padding:10px 16px;background:var(--panel);border-bottom:1px solid var(--line)}
+.brand strong{font-size:1.15rem;letter-spacing:.01em} .brand span{color:var(--muted);margin-left:8px;font-size:.85rem}
+.prog{flex:1 1 220px;min-width:200px;position:relative;height:26px;border:1px solid var(--line);border-radius:6px;overflow:hidden;background:var(--bg)}
+#progbar{position:absolute;inset:0 auto 0 0;width:0;background:var(--hl-inc)}
+#progtx{position:relative;display:block;padding:2px 8px;font-size:.85rem;font-variant-numeric:tabular-nums;white-space:nowrap}
+.tabs{display:flex;gap:2px;padding:0 16px;background:var(--panel);border-bottom:1px solid var(--line);overflow-x:auto}
+.tabs button{border:0;border-bottom:3px solid transparent;border-radius:0;background:none;padding:9px 12px;white-space:nowrap}
+.tabs button[aria-selected="true"]{border-bottom-color:var(--accent);font-weight:600}
+#toast{min-height:0;padding:0 16px} #toast p{margin:8px 0 0;padding:8px 12px;border:1px solid var(--may);border-left-width:5px;border-radius:6px;background:var(--panel)}
+main{flex:1;min-height:0;display:flex}
+.tab{display:none;flex:1;min-width:0;min-height:0;padding:14px 16px;overflow:auto} .tab.on{display:block}
+#t-triagem.on{display:flex;gap:14px;overflow:hidden}
+.list{flex:0 0 38%;max-width:520px;min-width:260px;display:flex;flex-direction:column;min-height:0;background:var(--panel);border:1px solid var(--line);border-radius:8px}
+.filters{display:flex;flex-wrap:wrap;gap:6px;padding:8px;border-bottom:1px solid var(--line)} .filters input[type=search]{flex:1 1 140px;min-width:0}
+#count{padding:4px 10px;font-size:.85rem;color:var(--muted);font-variant-numeric:tabular-nums}
+#items{list-style:none;margin:0;padding:0;overflow:auto;flex:1}
+#items li{display:flex;gap:8px;padding:7px 10px;border-top:1px solid var(--line);cursor:pointer}
+#items li[aria-current="true"]{background:var(--bg);box-shadow:inset 4px 0 0 var(--accent)}
+#items .t{flex:1;min-width:0} #items .t b{font-weight:500;display:block;overflow:hidden;text-overflow:ellipsis;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical}
+#items .t small{color:var(--muted)}
+.pill{flex:0 0 auto;width:22px;height:22px;border-radius:50%;border:1px solid var(--line);display:grid;place-items:center;font-size:.75rem;font-weight:700}
+.pill.I,.dI{background:var(--inc);color:#fff;border-color:var(--inc)} .pill.D,.dD{background:var(--may);color:#fff;border-color:var(--may)} .pill.E,.dE{background:var(--exc);color:#fff;border-color:var(--exc)}
+.pager{display:flex;gap:8px;align-items:center;justify-content:space-between;padding:6px 8px;border-top:1px solid var(--line);font-size:.85rem}
+#detail{flex:1;min-width:0;overflow:auto;background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:16px 18px}
+#detail h2{margin:0 0 6px;font-size:1.2rem;line-height:1.3;text-wrap:balance} #detail .meta{margin:2px 0;color:var(--muted);font-size:.9rem}
+#detail .abs{max-width:75ch;margin:12px 0;white-space:pre-wrap}
+mark.i{background:var(--hl-inc);color:inherit;border-radius:3px;padding:0 1px} mark.x{background:var(--hl-exc);color:inherit;border-radius:3px;padding:0 1px}
+.decbar{display:flex;flex-wrap:wrap;gap:8px;align-items:center;padding:10px 0;border-top:1px solid var(--line);border-bottom:1px solid var(--line);position:sticky;bottom:-16px;background:var(--panel)}
+.decbar button[aria-pressed="true"]{outline:3px solid var(--ink)}
+.decbar button kbd{background:transparent;border-color:currentColor;color:inherit}
+.decbar input{flex:1 1 160px;min-width:0}
+kbd{font-family:var(--mono);font-size:.8em;border:1px solid var(--line);border-bottom-width:2px;border-radius:4px;padding:0 4px;background:var(--bg)}
+.card{background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:12px 14px;margin:0 0 12px}
+.card h3{margin:0 0 8px;font-size:1rem} .bar{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin:0 0 12px}
+.scroll{overflow-x:auto} table{border-collapse:collapse;font-size:.9rem} th,td{border:1px solid var(--line);padding:4px 8px;text-align:left;vertical-align:top} td.n,th.n{text-align:right;font-variant-numeric:tabular-nums}
+.lv{font-size:.75rem;font-weight:700;border:1px solid var(--line);border-radius:4px;padding:1px 6px;margin-right:6px}
+.help{max-width:75ch} .help li{margin:4px 0}
+textarea{width:100%;min-height:90px}
+@media (max-width:760px){#t-triagem.on{flex-direction:column;overflow:auto}.list{flex:0 0 auto;max-width:none;max-height:45vh}}
+@media (prefers-reduced-motion:reduce){*{scroll-behavior:auto}}
+</style>
+</head>
+<body>
+<header class="top">
+  <div class="brand"><strong>Triador</strong><span>triagem e deduplicação</span></div>
+  <label>Revisor <input id="rev" placeholder="seu nome" autocomplete="off" size="14"></label>
+  <div class="prog" aria-label="Progresso da triagem"><div id="progbar"></div><span id="progtx"></span></div>
+  <button id="blindbtn" type="button"></button>
+  <label class="btn pri">Importar arquivos<input id="file" type="file" multiple accept=".csv,.tsv,.ris,.nbib,.txt,.json" hidden></label>
+  <button id="exp" type="button">Exportar meu rastreio (CSV)</button>
+  <span id="savest" class="muted"></span>
+</header>
+<nav class="tabs" role="tablist">
+  <button type="button" role="tab" data-tab="triagem">Triagem</button>
+  <button type="button" role="tab" data-tab="dup">Duplicatas</button>
+  <button type="button" role="tab" data-tab="cmp">Comparação</button>
+  <button type="button" role="tab" data-tab="resumo">Resumo</button>
+  <button type="button" role="tab" data-tab="proj">Projeto e ajuda</button>
+</nav>
+<div id="toast" role="status" aria-live="polite"></div>
+<main>
+<section class="tab" id="t-triagem">
+  <aside class="list">
+    <div class="filters">
+      <select id="f-status" aria-label="Situação"></select>
+      <select id="f-src" aria-label="Fonte"></select>
+      <select id="f-ai" aria-label="Decisão da IA"></select>
+      <input id="f-q" type="search" placeholder="buscar em título, autor, resumo" aria-label="Buscar">
+      <label><input id="f-abs" type="checkbox"> com resumo</label>
+    </div>
+    <div id="count"></div>
+    <ol id="items"></ol>
+    <div class="pager"><button id="pg-prev" type="button">Anteriores</button><span id="pg-info"></span><button id="pg-next" type="button">Próximos</button></div>
+  </aside>
+  <article id="detail"></article>
+</section>
+<section class="tab" id="t-dup">
+  <div class="bar">
+    <button id="b-find" type="button" class="pri">Procurar duplicatas</button>
+    <button id="b-resA" type="button">Resolver nível A</button>
+    <button id="b-resB" type="button">Resolver nível B</button>
+    <button id="b-undo" type="button">Desfazer todas as marcações</button>
+    <span id="dupinfo" class="muted"></span>
+  </div>
+  <p class="muted help">Nível A: DOI ou PMID iguais. Nível B: título idêntico, mesmo ano e mesmo primeiro autor. Nível C: título idêntico com ano ou autor diferente, ou título parecido; só é resolvido à mão. O registro mantido recebe DOI, PMID e resumo que faltarem.</p>
+  <div id="groups"></div>
+</section>
+<section class="tab" id="t-cmp"><div id="cmp"></div></section>
+<section class="tab" id="t-resumo"><div id="resumo"></div></section>
+<section class="tab" id="t-proj">
+  <div class="card"><h3>Arquivo do projeto</h3>
+    <div class="bar">
+      <button id="p-save" type="button">Salvar projeto (.json)</button>
+      <button id="p-blind" type="button">Exportar base cega (CSV, sem decisões)</button>
+      <button id="p-clear" type="button">Apagar projeto deste navegador</button>
+    </div>
+    <p class="muted">O projeto fica guardado neste navegador, mas esse armazenamento pode ser apagado pelo navegador. Salve o arquivo do projeto ao fim de cada sessão; para continuar em outro computador, importe esse arquivo lá.</p>
+  </div>
+  <div class="card"><h3>Termos realçados no título e no resumo</h3>
+    <label>Verde (separados por vírgula)<textarea id="hl-inc"></textarea></label>
+    <label>Vermelho (separados por vírgula)<textarea id="hl-exc"></textarea></label>
+  </div>
+  <div class="card"><h3>Motivos de exclusão</h3>
+    <label>Um por linha, no formato <span class="mono">E1 | texto</span>. As teclas 1 a 9 seguem esta ordem.<textarea id="reasons"></textarea></label>
+  </div>
+  <div class="card help"><h3>Como usar</h3>
+    <ol>
+      <li>Escreva seu nome em Revisor e importe a tabela da triagem (CSV). Arquivos do Scopus (CSV ou RIS), do Web of Science (RIS ou texto com campos) e do PubMed (nbib) também entram.</li>
+      <li>Na aba Duplicatas, procure e resolva as duplicatas antes de triar.</li>
+      <li>Na aba Triagem: <kbd>I</kbd> incluir, <kbd>D</kbd> dúvida, <kbd>E</kbd> excluir, <kbd>1</kbd> a <kbd>9</kbd> excluir com o motivo daquela posição, <kbd>U</kbd> limpar, <kbd>J</kbd> ou seta para baixo próximo, <kbd>K</kbd> ou seta para cima anterior.</li>
+      <li>Com o modo cego ligado, a decisão da IA e a de outros revisores não aparecem.</li>
+      <li>Para a segunda pessoa triar sem ver nada, envie a ela este arquivo HTML e a base cega.</li>
+      <li>Para comparar, cada revisor exporta o seu rastreio (CSV). Importe o arquivo do outro revisor aqui, desligue o modo cego e abra a aba Comparação. A exportação seguinte traz os dois revisores e a decisão final no mesmo arquivo.</li>
+    </ol>
+  </div>
+</section>
+</main>
+<script>
+'use strict';
+const $=s=>document.querySelector(s);
+const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const strip=s=>String(s??'').normalize('NFKD').replace(/[\u0300-\u036f]/g,'');
+const normH=s=>strip(s).toLowerCase().replace(/\s+/g,' ').trim();
+const normTitle=s=>strip(s).toLowerCase().replace(/[^a-z0-9]+/g,' ').trim();
+const normDoi=s=>String(s??'').trim().toLowerCase().replace(/^https?:\/\/(dx\.)?doi\.org\//,'').replace(/^doi:\s*/,'');
+const hash=s=>{let h=5381;for(let i=0;i<s.length;i++)h=((h<<5)+h+s.charCodeAt(i))>>>0;return h.toString(36);};
+const surname=a=>(normH(String(a??'').split(/[,;]/)[0]).split(' ')[0])||'';
+const AI='Claude (IA)', PAGE=100;
+const DEF_REASONS=[['E1','População não elegível'],['E2','Desenho ou tipo de publicação'],['E3','Amostra selecionada por dor'],['E4','Dor de procedimento'],['E5','Dor não medida ou não é o desfecho'],['E6','Outro motivo (descrever na nota)'],['E7','Duplicata ou publicação secundária']];
+const S={reviewer:'',records:[],dec:{},final:{},notDup:{},reasons:DEF_REASONS,
+  hlInc:'pain, painful, ache, headache, non-motor, nonmotor, chronic, prevalence, frequency, dor, cefaleia',
+  hlExc:'case report, review, meta-analysis, Parkinson, cerebral palsy, complex regional pain, functional, psychogenic, mice, rats, animal',
+  blind:true,log:[],sample:false};
+let byId=new Map();
+const view={tab:'triagem',filter:'todos',src:'',ai:'',q:'',abs:false,page:0,cur:null,ids:[],cmpA:'',cmpB:'',groups:[],unblindAsk:false,clearAsk:false};
+
+/* ---------- armazenamento ---------- */
+let saveT=null,recsDirty=false;
+function touch(recs){ if(recs) recsDirty=true; clearTimeout(saveT); saveT=setTimeout(saveLocal,1000); }
+function idb(){return new Promise((res,rej)=>{const q=indexedDB.open('triador',1);q.onupgradeneeded=()=>q.result.createObjectStore('kv');q.onsuccess=()=>res(q.result);q.onerror=()=>rej(q.error);});}
+async function saveLocal(){
+  try{const db=await idb();const tx=db.transaction('kv','readwrite');const st=tx.objectStore('kv');
+    const {records,...rest}=S; st.put(JSON.stringify(rest),'state'); if(recsDirty){st.put(JSON.stringify(records),'records');recsDirty=false;}
+    await new Promise((res,rej)=>{tx.oncomplete=res;tx.onerror=()=>rej(tx.error);});
+    $('#savest').textContent='Guardado neste navegador às '+new Date().toLocaleTimeString();
+  }catch(e){$('#savest').textContent='Sem armazenamento neste navegador: use Salvar projeto';}
+}
+async function loadLocal(){
+  try{const db=await idb();const get=k=>new Promise(res=>{const q=db.transaction('kv').objectStore('kv').get(k);q.onsuccess=()=>res(q.result);q.onerror=()=>res(null);});
+    const st=await get('state'),rc=await get('records'); if(!st) return false;
+    Object.assign(S,JSON.parse(st)); S.records=rc?JSON.parse(rc):[]; return true;
+  }catch(e){return false;}
+}
+function reindex(){byId=new Map(S.records.map(r=>[r.id,r]));}
+function flash(msg){const p=document.createElement('p');p.textContent=msg;$('#toast').replaceChildren(p);clearTimeout(flash.t);flash.t=setTimeout(()=>$('#toast').replaceChildren(),9000);}
+
+/* ---------- leitura de arquivos ---------- */
+function parseCSV(text){
+  if(text.charCodeAt(0)===0xFEFF) text=text.slice(1);
+  const nl=text.indexOf('\n'),first=nl<0?text:text.slice(0,nl);
+  const cnt=d=>{let n=0,q=false;for(const ch of first){if(ch==='"')q=!q;else if(ch===d&&!q)n++;}return n;};
+  const delim=[';',',','\t'].sort((a,b)=>cnt(b)-cnt(a))[0];
+  const rows=[];let row=[],f='',q=false;
+  for(let i=0,n=text.length;i<n;i++){const ch=text[i];
+    if(q){if(ch==='"'){if(text[i+1]==='"'){f+='"';i++;}else q=false;}else f+=ch;continue;}
+    if(ch==='"'){q=true;continue;}
+    if(ch===delim){row.push(f);f='';continue;}
+    if(ch==='\r')continue;
+    if(ch==='\n'){row.push(f);rows.push(row);row=[];f='';continue;}
+    f+=ch;}
+  if(f!==''||row.length){row.push(f);rows.push(row);}
+  return rows.filter(r=>r.length>1||r[0]!=='');
+}
+const MAP={id:['id'],src:['fonte'],pmid:['pmid','pubmed id','pubmed'],title:['titulo','title','article title','document title'],vtitle:['titulo original'],
+  authors:['1o autor','authors','autores','author full names','author'],year:['ano','year','publication year'],journal:['periodico','source title','journal','publication name','source'],
+  lang:['idioma','language','language of original document'],ptype:['tipos de publicacao (pubmed)','document type','publication type'],doi:['doi'],pmc:['pmcid'],
+  abstract:['resumo (pubmed)','abstract','resumo'],dupOf:['duplicata de'],aiStage:['etapa da decisao'],aiDec:['decisao (revisor: claude, ia)'],aiCode:['codigo'],
+  aiReason:['motivo da exclusao'],aiDetail:['detalhe'],aiExcerpt:['trecho do resumo lido na triagem'],fDec:['decisao final'],fCode:['codigo final'],fNote:['nota final']};
+function csvToObjs(rows){
+  const head=rows[0].map(h=>h.trim()),nh=head.map(normH),col={};
+  for(const [k,names] of Object.entries(MAP)){for(const nm of names){const i=nh.indexOf(nm);if(i>=0){col[k]=i;break;}}}
+  if(col.title==null) throw new Error('não achei a coluna de título (Título ou Title)');
+  const revCols=[];
+  head.forEach((h,i)=>{const m=h.match(/^(Decisão|Código|Motivo|Rótulos|Nota|Data) \((.+)\)$/i);
+    if(m&&!/^revisor/i.test(m[2])) revCols.push({i,field:{'decisao':'dec','codigo':'code','motivo':'reason','rotulos':'labels','nota':'note','data':'date'}[normH(m[1])],name:m[2]});});
+  const pm=nh.includes('link pubmed')||head.includes('PMID');
+  const clean=v=>String(v??'').replace(/^'(?=[=+\-@])/,'').trim();
+  return {pm,objs:rows.slice(1).map(row=>{const o={rev:{}};for(const [k,i] of Object.entries(col)) o[k]=clean(row[i]);
+    for(const c of revCols){(o.rev[c.name]=o.rev[c.name]||{})[c.field]=clean(row[c.i]);} return o;})};
+}
+function parseTagged(text){
+  const nbib=/^PMID\s*- /m.test(text),wos=!nbib&&(/^FN /.test(text.replace(/^\uFEFF/,''))||/^PT [A-Z]\s*$/m.test(text));
+  const out=[];let cur=null,last=null;const push=()=>{if(cur)out.push(cur);cur=null;last=null;};
+  for(const line of text.replace(/^\uFEFF/,'').split(/\r?\n/)){
+    let m=null;
+    if(nbib) m=line.match(/^([A-Z]{2,4})\s*- (.*)$/);
+    else if(wos){if(/^ER\s*$/.test(line)){push();continue;} if(/^(EF|FN|VR)\b/.test(line))continue; m=line.match(/^([A-Z0-9]{2}) (.*)$/);}
+    else m=line.match(/^([A-Z][A-Z0-9]) {1,2}- ?(.*)$/);
+    if(m){const tag=m[1],val=m[2].trim();
+      if((nbib&&tag==='PMID')||(!nbib&&!wos&&tag==='TY'))push();
+      if(!nbib&&!wos&&tag==='ER'){push();continue;}
+      cur=cur||{};(cur[tag]=cur[tag]||[]).push(val);last=tag;
+    }else if(cur&&last&&/^\s+\S/.test(line)){const a=cur[last];if(wos&&/^(AU|AF)$/.test(last))a.push(line.trim());else a[a.length-1]+=' '+line.trim();}
+  }
+  push();
+  const g=(o,...t)=>{for(const k of t)if(o[k])return o[k];return [];};
+  return {pm:nbib,objs:out.filter(o=>g(o,'TI','T1').length).map(o=>{const ids=[...g(o,'AID'),...g(o,'LID')];const d=(ids.find(x=>/\[doi\]/.test(x))||'').replace(/\s*\[doi\]/,'');
+    return {rev:{},title:g(o,'TI','T1').join(' '),authors:g(o,'AU','A1').join('; '),year:(g(o,'PY','Y1','DP').join(' ').match(/\d{4}/)||[''])[0],journal:g(o,'JO','JF','T2','SO','JT','TA')[0]||'',
+      abstract:g(o,'AB','N2').join(' '),doi:g(o,'DO','DI')[0]||d,pmid:g(o,'PMID','PM')[0]||'',lang:g(o,'LA').join(','),ptype:g(o,'DT','M3','PT','TY').join('; '),pmc:g(o,'PMC')[0]||''};})};
+}
+const parseDec=(d,c)=>{const x=normH(d),k=String(c||'').trim().toUpperCase();
+  if(/^E\d*$/.test(k))return {d:'E',r:/^E\d+$/.test(k)?k:''}; if(k==='I'||x.startsWith('incl'))return {d:'I',r:''};
+  if(k==='D'||x.startsWith('duv')||x.startsWith('talvez')||x.startsWith('maybe'))return {d:'D',r:''}; if(x.startsWith('excl'))return {d:'E',r:''}; return null;};
+function mkRec(o,src,pm){
+  const r={src:o.src||src,pmid:String(o.pmid||'').replace(/\D/g,''),doi:normDoi(o.doi),title:o.title||'',vtitle:o.vtitle||'',authors:o.authors||'',
+    year:(String(o.year||'').match(/\d{4}/)||[''])[0],journal:o.journal||'',lang:o.lang||'',ptype:o.ptype||'',abstract:o.abstract||'',pmc:o.pmc||'',ai:null,dup:null};
+  const a=parseDec(o.aiDec,o.aiCode); if(a) r.ai={d:a.d,r:a.r,stage:o.aiStage||'',reason:o.aiReason||'',detail:o.aiDetail||'',excerpt:o.aiExcerpt||''};
+  r.id=o.id||(pm&&r.pmid?'pmid:'+r.pmid:'r'+hash([r.src,r.doi,normTitle(r.title),r.year,surname(r.authors)].join('|')));
+  return r;
+}
+function importObjs(objs,src,pm){
+  if(S.sample){S.records=[];S.dec={};S.final={};S.notDup={};S.sample=false;reindex();}
+  let added=0,existing=0,decs=0;
+  for(const o of objs){
+    let r=o.id?byId.get(o.id):null;
+    if(!r){const rec=mkRec(o,src,pm);r=byId.get(rec.id);if(r)existing++;else{S.records.push(rec);byId.set(rec.id,rec);added++;r=rec;}}else existing++;
+    if(o.dupOf&&!r.dup&&o.dupOf!==r.id) r.dup=o.dupOf;
+    for(const [name,v] of Object.entries(o.rev||{})){const pd=parseDec(v.dec,v.code);if(!pd)continue;const t=(S.dec[name]=S.dec[name]||{});
+      if(name===S.reviewer&&t[r.id])continue; t[r.id]={d:pd.d,r:pd.r,labels:v.labels||'',note:v.note||'',t:v.date||''};decs++;}
+    if(o.fDec&&!S.final[r.id]){const pd=parseDec(o.fDec,o.fCode);if(pd)S.final[r.id]={d:pd.d,r:pd.r,note:o.fNote||''};}
+  }
+  S.log.push({t:new Date().toISOString(),ev:'importação',src,added,existing,decs});
+  return {added,existing,decs};
+}
+async function importFiles(files){
+  const msgs=[];
+  for(const file of files){
+    try{
+      const text=await file.text(),name=file.name;
+      if(/\.json$/i.test(name)){const p=JSON.parse(text);if(!Array.isArray(p.records))throw new Error('não é um arquivo de projeto do Triador');Object.assign(S,p);reindex();msgs.push(name+': projeto aberto, '+S.records.length+' registros');continue;}
+      const tagged=/^\uFEFF?\s*(TY {1,2}-|PMID\s*-|FN |PT [A-Z]\s*$)/m.test(text.slice(0,4000));
+      const {pm,objs}=tagged?parseTagged(text):csvToObjs(parseCSV(text));
+      const r=importObjs(objs,name.replace(/\.[^.]+$/,''),pm);
+      msgs.push(name+': '+r.added+' registros novos, '+r.existing+' já existentes'+(r.decs?', '+r.decs+' decisões lidas':''));
+    }catch(e){msgs.push(file.name+': não foi lido ('+e.message+')');}
+  }
+  view.cur=null;view.page=0;buildHl();touch(true);renderAll();flash(msgs.join(' · '));
+}
+
+/* ---------- exportação ---------- */
+function csvOut(rows){const q=v=>{let s=String(v??'').replace(/\s+/g,' ').trim();if(/^[=+\-@]/.test(s))s="'"+s;return '"'+s.replace(/"/g,'""')+'"';};return '\uFEFF'+rows.map(r=>r.map(q).join(';')).join('\r\n')+'\r\n';}
+const reasonText=c=>(S.reasons.find(x=>x[0]===c)||[])[1]||'';
+const DTXT={I:'Incluir',D:'Dúvida',E:'Excluir'};
+function buildCSV(blindBase){
+  const revs=blindBase?[]:Object.keys(S.dec).filter(n=>Object.keys(S.dec[n]).length);
+  const head=['ID','Fonte','PMID','Link PubMed','1º autor','Ano','Periódico','Título','Título original','Idioma','Tipos de publicação (PubMed)','DOI','Link DOI','PMCID','Link PMC','Resumo (PubMed)','Duplicata de'];
+  if(!blindBase)head.push('Etapa da decisão','Decisão (revisor: Claude, IA)','Código','Motivo da exclusão','Detalhe','Trecho do resumo lido na triagem');
+  revs.forEach(n=>['Decisão','Código','Motivo','Rótulos','Nota','Data'].forEach(x=>head.push(x+' ('+n+')')));
+  if(!blindBase)head.push('Decisão final','Código final','Nota final');
+  const rows=[head];
+  for(const r of S.records){
+    const row=[r.id,r.src,r.pmid,r.pmid?'https://pubmed.ncbi.nlm.nih.gov/'+r.pmid+'/':'',r.authors,r.year,r.journal,r.title,r.vtitle,r.lang,r.ptype,r.doi,r.doi?'https://doi.org/'+encodeURI(r.doi):'',r.pmc,r.pmc?'https://pmc.ncbi.nlm.nih.gov/articles/'+r.pmc+'/':'',r.abstract,r.dup||''];
+    if(!blindBase){const a=r.ai;row.push(a?a.stage:'',a?(a.d==='I'?'Incluir para texto completo':a.d==='D'?'Dúvida (segue para texto completo)':'Excluir'):'',a?(a.d==='E'?a.r:a.d):'',a?a.reason:'',a?a.detail:'',a?a.excerpt:'');}
+    revs.forEach(n=>{const d=S.dec[n][r.id];row.push(d?DTXT[d.d]:'',d?(d.d==='E'?(d.r||'E'):d.d):'',d&&d.d==='E'?reasonText(d.r):'',d?d.labels:'',d?d.note:'',d?d.t:'');});
+    if(!blindBase){const f=S.final[r.id];row.push(f?DTXT[f.d]:'',f?(f.d==='E'?(f.r||'E'):f.d):'',f?f.note:'');}
+    rows.push(row);
+  }
+  return csvOut(rows);
+}
+function download(name,text,type){const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([text],{type}));a.download=name;document.body.appendChild(a);a.click();setTimeout(()=>{URL.revokeObjectURL(a.href);a.remove();},3000);}
+const stamp=()=>new Date().toISOString().slice(0,10);
+
+/* ---------- decisões ---------- */
+const mine=()=>S.dec[S.reviewer]||{};
+const getDec=(name,r)=>name===AI?(r.ai?{d:r.ai.d,r:r.ai.r}:null):((S.dec[name]||{})[r.id]||null);
+const reviewers=()=>{const n=Object.keys(S.dec).filter(k=>Object.keys(S.dec[k]).length);if(S.records.some(r=>r.ai))n.push(AI);return n;};
+function decide(d,reason){
+  const r=byId.get(view.cur);if(!r)return;
+  if(!S.reviewer){flash('Escreva o nome do revisor no topo antes de decidir.');$('#rev').focus();return;}
+  const t=(S.dec[S.reviewer]=S.dec[S.reviewer]||{}),old=t[r.id]||{};
+  if(d===null)delete t[r.id];
+  else t[r.id]={d,r:d==='E'?(reason!==undefined?reason:(old.d==='E'?old.r:'')):'',labels:old.labels||'',note:old.note||'',t:new Date().toISOString()};
+  touch();
+  const adv=d!==null&&!(d==='E'&&!t[r.id].r);
+  if(adv){const i=view.ids.indexOf(r.id);if(i>=0&&i<view.ids.length-1)view.cur=view.ids[i+1];}
+  renderTop();renderList();
+}
+function setField(k,v){const r=byId.get(view.cur);if(!r||!S.reviewer)return;const t=(S.dec[S.reviewer]=S.dec[S.reviewer]||{});if(!t[r.id]){flash('Decida o registro antes de escrever rótulo ou nota.');return;}t[r.id][k]=v;touch();}
+function setFinal(d,reason){const r=byId.get(view.cur);if(!r)return;if(d===null)delete S.final[r.id];else S.final[r.id]={d,r:d==='E'?(reason||''):'',note:(S.final[r.id]||{}).note||''};touch();renderDetail();}
+
+/* ---------- duplicatas ---------- */
+const pairKey=(a,b)=>a<b?a+'|'+b:b+'|'+a;
+function dice(a,b){if(a===b)return 1;if(a.length<2||b.length<2)return 0;const m=new Map();for(let i=0;i<a.length-1;i++){const g=a.slice(i,i+2);m.set(g,(m.get(g)||0)+1);}let hit=0;for(let i=0;i<b.length-1;i++){const g=b.slice(i,i+2),c=m.get(g);if(c){m.set(g,c-1);hit++;}}return 2*hit/(a.length+b.length-2);}
+function findDups(){
+  const recs=S.records.filter(r=>!r.dup),par=new Map(recs.map(r=>[r.id,r.id])),lvl=new Map();
+  const find=x=>{while(par.get(x)!==x){par.set(x,par.get(par.get(x)));x=par.get(x);}return x;};
+  const links=[];
+  const link=(a,b,l)=>{if(a.id===b.id||S.notDup[pairKey(a.id,b.id)])return;if(l<3&&a.pmid&&b.pmid&&a.pmid!==b.pmid)l=3;links.push([l,a.id,b.id]);};
+  const groupBy=(key,fn)=>{const m=new Map();for(const r of recs){const k=key(r);if(!k)continue;(m.get(k)||m.set(k,[]).get(k)).push(r);}for(const g of m.values())if(g.length>1&&g.length<=25)fn(g);};
+  groupBy(r=>r.pmid,g=>g.slice(1).forEach(x=>link(g[0],x,1)));
+  groupBy(r=>r.doi,g=>g.slice(1).forEach(x=>link(g[0],x,1)));
+  const yrOk=(a,b,tol)=>!a.year||!b.year||Math.abs(a.year-b.year)<=tol;
+  const nt=new Map(recs.map(r=>[r.id,normTitle(r.title)]));
+  groupBy(r=>nt.get(r.id).length>=25?nt.get(r.id):'',g=>{for(let i=0;i<g.length;i++)for(let j=i+1;j<g.length;j++){const a=g[i],b=g[j];if(!yrOk(a,b,1))continue;
+    const sa=surname(a.authors),sb=surname(b.authors);link(a,b,(yrOk(a,b,0)&&(!sa||!sb||sa===sb))?2:3);}});
+  const sorted=recs.filter(r=>nt.get(r.id).length>=25).sort((a,b)=>nt.get(a.id)<nt.get(b.id)?-1:1);
+  for(let i=0;i<sorted.length;i++)for(let j=i+1;j<Math.min(i+3,sorted.length);j++){const a=sorted[i],b=sorted[j];if(nt.get(a.id)!==nt.get(b.id)&&yrOk(a,b,1)&&dice(nt.get(a.id),nt.get(b.id))>=0.92)link(a,b,3);}
+  /* une primeiro pelas evidências mais fortes; o nível do grupo é o da ligação mais fraca que foi necessária para formá-lo */
+  links.sort((x,y)=>x[0]-y[0]);
+  for(const [l,a,b] of links){const ra=find(a),rb=find(b);if(ra===rb)continue;const w=Math.max(l,lvl.get(ra)||0,lvl.get(rb)||0);par.set(ra,rb);lvl.set(rb,w);}
+  const groups=new Map();for(const r of recs){const root=find(r.id);if(lvl.has(root))(groups.get(root)||groups.set(root,[]).get(root)).push(r.id);}
+  view.groups=[...groups.entries()].filter(([,ids])=>ids.length>1).map(([root,ids])=>({level:lvl.get(root),ids})).sort((a,b)=>a.level-b.level);
+}
+function prefer(ids){const sc=r=>(r.pmid?8:0)+(r.abstract?4:0)+(r.doi?2:0)+Math.min(1,r.abstract.length/5000);return ids.map(i=>byId.get(i)).sort((a,b)=>sc(b)-sc(a))[0].id;}
+function resolveGroup(g,keepId){
+  const keep=byId.get(keepId);
+  for(const id of g.ids){if(id===keepId)continue;const r=byId.get(id);r.dup=keepId;
+    for(const k of ['pmid','doi','abstract','pmc','vtitle','lang','ptype'])if(!keep[k]&&r[k])keep[k]=r[k];
+    if(!keep.src.includes(r.src))keep.src+=' + '+r.src;
+    for(const t of Object.values(S.dec))if(t[id]&&!t[keepId]){t[keepId]=t[id];}
+  }
+  S.log.push({t:new Date().toISOString(),ev:'duplicatas',kept:keepId,removed:g.ids.filter(i=>i!==keepId)});
+}
+function resolveLevel(level){const gs=view.groups.filter(g=>g.level===level);gs.forEach(g=>resolveGroup(g,prefer(g.ids)));findDups();touch(true);renderAll();flash(gs.length+' grupos de nível '+'ABC'[level-1]+' resolvidos.');}
+
+/* ---------- comparação ---------- */
+function compare(A,B){
+  const cats=['I','D','E'],m=cats.map(()=>cats.map(()=>0));let onlyA=0,onlyB=0,none=0;const conf=[];
+  for(const r of S.records){if(r.dup)continue;const a=getDec(A,r),b=getDec(B,r);
+    if(a&&b){m[cats.indexOf(a.d)][cats.indexOf(b.d)]++;if(a.d!==b.d)conf.push(r.id);}else if(a)onlyA++;else if(b)onlyB++;else none++;}
+  const kappa=mat=>{const n=mat.flat().reduce((x,y)=>x+y,0);if(!n)return {n,po:NaN,k:NaN};const k=mat.length;let po=0,pe=0;
+    for(let i=0;i<k;i++){po+=mat[i][i];const row=mat[i].reduce((x,y)=>x+y,0),col=mat.reduce((x,rw)=>x+rw[i],0);pe+=row*col;}
+    po/=n;pe/=n*n;return {n,po,k:pe===1?NaN:(po-pe)/(1-pe)};};
+  const m2=[[m[0][0]+m[0][1]+m[1][0]+m[1][1],m[0][2]+m[1][2]],[m[2][0]+m[2][1],m[2][2]]];
+  return {m,m2,k3:kappa(m),k2:kappa(m2),onlyA,onlyB,none,conf};
+}
+
+/* ---------- telas ---------- */
+let hlRe={};
+function buildHl(){const mk=s=>String(s||'').split(',').map(x=>x.trim()).filter(Boolean).map(x=>esc(x).replace(/[.*+?^${}()|[\]\\]/g,'\\$&'));
+  const a=mk(S.hlInc),b=mk(S.hlExc);hlRe={i:a.length?new RegExp('\\b('+a.join('|')+')','gi'):null,x:b.length?new RegExp('\\b('+b.join('|')+')','gi'):null};}
+function hl(t){let s=esc(t);if(hlRe.x)s=s.replace(hlRe.x,'<mark class="x">$1</mark>');if(hlRe.i)s=s.replace(hlRe.i,'<mark class="i">$1</mark>');return s;}
+function filtered(){
+  const q=normH(view.q),me=mine();
+  return S.records.filter(r=>{
+    if(view.filter==='dup')return !!r.dup; if(r.dup)return false;
+    const d=me[r.id];
+    if(view.filter==='pend'&&d)return false;
+    if(/^[IDE]$/.test(view.filter)&&(!d||d.d!==view.filter))return false;
+    if(view.filter==='conf'){if(S.blind)return false;const a=getDec(view.cmpA,r),b=getDec(view.cmpB,r);if(!a||!b||a.d===b.d)return false;}
+    if(view.src&&!r.src.includes(view.src))return false;
+    if(view.ai&&!S.blind&&(!r.ai||r.ai.d!==view.ai))return false;
+    if(view.abs&&!r.abstract)return false;
+    if(q&&!normH(r.title+' '+r.authors+' '+r.journal+' '+r.abstract).includes(q))return false;
+    return true;});
+}
+function renderTop(){
+  const act=S.records.filter(r=>!r.dup),me=mine(),c={I:0,D:0,E:0};act.forEach(r=>{const d=me[r.id];if(d)c[d.d]++;});
+  const n=c.I+c.D+c.E;$('#progbar').style.width=(act.length?100*n/act.length:0)+'%';
+  $('#progtx').textContent=act.length?n+' de '+act.length+' decididos · incluir '+c.I+' · dúvida '+c.D+' · excluir '+c.E:'Nenhum registro carregado';
+  $('#blindbtn').textContent=S.blind?'Modo cego: ligado':(view.unblindAsk?'':'Modo cego: desligado');
+  if(view.unblindAsk)$('#blindbtn').textContent='Confirmar: mostrar IA e outros revisores';
+  if(document.activeElement!==$('#rev'))$('#rev').value=S.reviewer;
+}
+function renderFilters(){
+  const opt=(v,t,sel)=>'<option value="'+esc(v)+'"'+(v===sel?' selected':'')+'>'+esc(t)+'</option>';
+  const st=[['todos','Todos'],['pend','Sem minha decisão'],['I','Incluir'],['D','Dúvida'],['E','Excluir']];
+  if(!S.blind)st.push(['conf','Conflitos (aba Comparação)']);st.push(['dup','Duplicatas marcadas']);
+  if(!st.some(x=>x[0]===view.filter))view.filter='todos';
+  $('#f-status').innerHTML=st.map(x=>opt(x[0],x[1],view.filter)).join('');
+  const srcs=[...new Set(S.records.flatMap(r=>r.src.split(' + ')))];
+  $('#f-src').innerHTML=opt('','Todas as fontes',view.src)+srcs.map(s=>opt(s,s,view.src)).join('');
+  $('#f-ai').hidden=S.blind||!S.records.some(r=>r.ai);
+  $('#f-ai').innerHTML=opt('','IA: todas',view.ai)+opt('I','IA: incluir',view.ai)+opt('D','IA: dúvida',view.ai)+opt('E','IA: excluir',view.ai);
+}
+function renderList(){
+  const L=filtered();view.ids=L.map(r=>r.id);
+  if(!view.ids.includes(view.cur))view.cur=view.ids[Math.min(view.page*PAGE,Math.max(0,view.ids.length-1))]||null;
+  const ci=view.ids.indexOf(view.cur);if(ci>=0)view.page=Math.floor(ci/PAGE);
+  const pages=Math.max(1,Math.ceil(L.length/PAGE));view.page=Math.min(view.page,pages-1);
+  const me=mine();
+  $('#count').textContent=L.length+' registros nesta lista';
+  $('#items').innerHTML=L.slice(view.page*PAGE,(view.page+1)*PAGE).map(r=>{const d=me[r.id];
+    return '<li tabindex="0" data-id="'+esc(r.id)+'"'+(r.id===view.cur?' aria-current="true"':'')+'><span class="pill '+(d?d.d:'')+'">'+(d?d.d:'')+'</span><span class="t"><b>'+esc(r.title||'(sem título)')+'</b><small>'+esc([r.authors.split(/[;,]/)[0],r.year,r.journal].filter(Boolean).join(' · '))+'</small></span></li>';}).join('');
+  $('#pg-info').textContent='página '+(view.page+1)+' de '+pages;
+  const curEl=$('#items li[aria-current="true"]');if(curEl)curEl.scrollIntoView({block:'nearest'});
+  renderDetail();
+}
+function renderDetail(){
+  const r=byId.get(view.cur),el=$('#detail');
+  if(!r){el.innerHTML=S.records.length?'<p class="muted">Nenhum registro nesta lista. Mude os filtros.</p>':'<h2>Comece por aqui</h2><p>Escreva seu nome em Revisor e use Importar arquivos para abrir a tabela da triagem (CSV).</p>';return;}
+  const d=mine()[r.id]||{},btn=(k,t,key)=>'<button type="button" class="d'+k+'" data-d="'+k+'" aria-pressed="'+(d.d===k)+'">'+t+' <kbd>'+key+'</kbd></button>';
+  let h='<h2>'+hl(r.title||'(sem título)')+'</h2>'+(r.vtitle?'<p class="meta">'+esc(r.vtitle)+'</p>':'')
+    +'<p class="meta">'+esc([r.authors,r.year,r.journal,r.lang&&!/^eng/i.test(r.lang)?'idioma: '+r.lang:''].filter(Boolean).join(' · '))+'</p>'
+    +'<p class="meta">'+esc([r.ptype,'fonte: '+r.src].filter(Boolean).join(' · '))+'</p><p class="meta">'
+    +(r.pmid?'<a href="https://pubmed.ncbi.nlm.nih.gov/'+esc(r.pmid)+'/" target="_blank" rel="noopener">PubMed '+esc(r.pmid)+'</a> ':'')
+    +(r.doi?'<a href="https://doi.org/'+esc(encodeURI(r.doi))+'" target="_blank" rel="noopener">DOI '+esc(r.doi)+'</a> ':'')
+    +(r.pmc?'<a href="https://pmc.ncbi.nlm.nih.gov/articles/'+esc(r.pmc)+'/" target="_blank" rel="noopener">'+esc(r.pmc)+'</a>':'')+'</p>'
+    +'<div class="abs">'+(r.abstract?hl(r.abstract):'<em>Sem resumo neste registro.</em>')+'</div>';
+  if(r.dup){h+='<div class="decbar"><span>Marcado como duplicata de <span class="mono">'+esc(r.dup)+'</span></span><button type="button" id="undup">Restaurar registro</button></div>';}
+  else{
+    h+='<div class="decbar">'+btn('I','Incluir','I')+btn('D','Dúvida','D')+btn('E','Excluir','E')
+      +'<select id="d-reason" aria-label="Motivo da exclusão"><option value="">motivo da exclusão</option>'+S.reasons.map((x,i)=>'<option value="'+esc(x[0])+'"'+(d.r===x[0]?' selected':'')+'>'+(i+1)+' · '+esc(x[0]+' '+x[1])+'</option>').join('')+'</select>'
+      +'<button type="button" data-d="U">Limpar <kbd>U</kbd></button>'
+      +'<input id="d-labels" placeholder="rótulos" value="'+esc(d.labels||'')+'" aria-label="Rótulos"><input id="d-note" placeholder="nota" value="'+esc(d.note||'')+'" aria-label="Nota"></div>';
+    if(d.d==='E'&&!d.r)h+='<p class="meta" style="color:var(--exc)">Exclusão sem motivo: escolha o motivo ou tecle 1 a '+Math.min(9,S.reasons.length)+'.</p>';
+    if(!S.blind){
+      const others=reviewers().filter(n=>n!==S.reviewer).map(n=>{const x=getDec(n,r);return '<tr><td>'+esc(n)+'</td><td>'+(x?DTXT[x.d]+(x.r?' · '+esc(x.r+' '+reasonText(x.r)):''):'sem decisão')+'</td><td>'+esc(n===AI&&r.ai?[r.ai.stage,r.ai.detail].filter(Boolean).join(' · '):((S.dec[n]||{})[r.id]||{}).note||'')+'</td></tr>';}).join('');
+      const f=S.final[r.id]||{};
+      h+='<h3>Outros revisores</h3><div class="scroll"><table><tr><th>Revisor</th><th>Decisão</th><th>Nota</th></tr>'+(others||'<tr><td colspan="3">Nenhum outro revisor neste projeto.</td></tr>')+'</table></div>'
+        +(r.ai&&r.ai.excerpt?'<p class="meta">Trecho lido pela IA: '+esc(r.ai.excerpt)+'</p>':'')
+        +'<div class="decbar" style="position:static"><strong>Decisão final</strong>'+['I','D','E'].map(k=>'<button type="button" class="d'+k+'" data-f="'+k+'" aria-pressed="'+(f.d===k)+'">'+DTXT[k]+'</button>').join('')
+        +'<select id="f-reason" aria-label="Motivo final"><option value="">motivo</option>'+S.reasons.map(x=>'<option value="'+esc(x[0])+'"'+(f.r===x[0]?' selected':'')+'>'+esc(x[0]+' '+x[1])+'</option>').join('')+'</select><button type="button" data-f="U">Limpar</button></div>';
+    }
+  }
+  el.innerHTML=h;el.scrollTop=0;
+}
+function renderDup(){
+  const nd=S.records.filter(r=>r.dup).length,c=[1,2,3].map(l=>view.groups.filter(g=>g.level===l).length);
+  $('#dupinfo').textContent=nd+' registros marcados como duplicata · grupos encontrados: A '+c[0]+', B '+c[1]+', C '+c[2];
+  $('#groups').innerHTML=view.groups.slice(0,60).map((g,gi)=>{const keep=prefer(g.ids);
+    return '<div class="card"><h3><span class="lv">nível '+'ABC'[g.level-1]+'</span>'+g.ids.length+' registros</h3><div class="scroll"><table><tr><th>Manter</th><th>Fonte</th><th>Ano</th><th>1º autor</th><th>Título</th><th>Periódico</th><th>DOI</th><th>PMID</th><th>Resumo</th></tr>'
+      +g.ids.map(id=>{const r=byId.get(id);return '<tr><td><input type="radio" name="g'+gi+'" value="'+esc(id)+'"'+(id===keep?' checked':'')+' aria-label="Manter este"></td><td>'+esc(r.src)+'</td><td>'+esc(r.year)+'</td><td>'+esc(r.authors.split(/[;,]/)[0])+'</td><td>'+esc(r.title)+'</td><td>'+esc(r.journal)+'</td><td class="mono">'+esc(r.doi)+'</td><td class="mono">'+esc(r.pmid)+'</td><td>'+(r.abstract?'sim':'não')+'</td></tr>';}).join('')
+      +'</table></div><div class="bar" style="margin:10px 0 0"><button type="button" data-g="'+gi+'" data-act="yes">Confirmar duplicatas</button><button type="button" data-g="'+gi+'" data-act="no">Não são duplicatas</button></div></div>';}).join('')
+    +(view.groups.length>60?'<p class="muted">Mostrando 60 de '+view.groups.length+' grupos. Resolva estes para ver os seguintes.</p>':'')
+    +(!view.groups.length?'<p class="muted">Nenhum grupo pendente. Use Procurar duplicatas depois de importar todas as fontes.</p>':'');
+}
+function renderCmp(){
+  const el=$('#cmp'),revs=reviewers();
+  if(S.blind){el.innerHTML='<div class="card"><h3>Comparação entre revisores</h3><p>O modo cego está ligado. Desligue-o no topo da página para comparar os rastreios.</p></div>';return;}
+  if(revs.length<2){el.innerHTML='<div class="card"><h3>Comparação entre revisores</h3><p>Há menos de dois revisores com decisões. Importe o rastreio (CSV) exportado pelo outro revisor.</p></div>';return;}
+  if(!revs.includes(view.cmpA))view.cmpA=revs.includes(S.reviewer)?S.reviewer:revs[0];
+  if(!revs.includes(view.cmpB)||view.cmpB===view.cmpA)view.cmpB=revs.find(n=>n!==view.cmpA);
+  const A=view.cmpA,B=view.cmpB,c=compare(A,B),sel=(id,v)=>'<select id="'+id+'">'+revs.map(n=>'<option'+(n===v?' selected':'')+'>'+esc(n)+'</option>').join('')+'</select>';
+  const f=x=>isNaN(x)?'não calculável':x.toFixed(3),lab=['Incluir','Dúvida','Excluir'];
+  const agree=c.k3.n-c.conf.length,fate=c.m2[0][1]+c.m2[1][0];
+  el.innerHTML='<div class="bar"><label>Revisor A '+sel('cmpA',A)+'</label><label>Revisor B '+sel('cmpB',B)+'</label></div>'
+    +'<div class="card"><h3>Registros decididos pelos dois: '+c.k3.n+'</h3><div class="scroll"><table><tr><th>'+esc(A)+' \\ '+esc(B)+'</th>'+lab.map(x=>'<th class="n">'+x+'</th>').join('')+'</tr>'
+    +c.m.map((row,i)=>'<tr><th>'+lab[i]+'</th>'+row.map(v=>'<td class="n">'+v+'</td>').join('')+'</tr>').join('')+'</table></div>'
+    +'<p>Concordância em três categorias: '+agree+' de '+c.k3.n+' ('+(c.k3.n?(100*c.k3.po).toFixed(1):'0')+'%). Kappa de Cohen: <strong id="k3">'+f(c.k3.k)+'</strong>.</p>'
+    +'<p>Incluir ou dúvida contra excluir: concordância '+(c.k2.n?(100*c.k2.po).toFixed(1):'0')+'%. Kappa de Cohen: <strong id="k2">'+f(c.k2.k)+'</strong>. Discordâncias que mudam o destino do registro: '+fate+'.</p>'
+    +'<p class="muted">Só '+esc(A)+' decidiu: '+c.onlyA+'. Só '+esc(B)+' decidiu: '+c.onlyB+'. Nenhum dos dois: '+c.none+'.</p>'
+    +'<div class="bar"><button type="button" id="c-see" class="pri">Ver os '+c.conf.length+' conflitos na triagem</button><button type="button" id="c-final">Gravar como decisão final onde os dois concordam</button></div>'
+    +'<p class="muted">Decisões finais gravadas: '+Object.keys(S.final).length+'.</p></div>';
+}
+function renderResumo(){
+  const srcs={};S.records.forEach(r=>r.src.split(' + ').forEach(s=>{srcs[s]=(srcs[s]||0)+1;}));
+  const act=S.records.filter(r=>!r.dup),me=mine(),c={I:0,D:0,E:0},why={};
+  act.forEach(r=>{const d=me[r.id];if(d){c[d.d]++;if(d.d==='E'){const k=d.r||'sem motivo';why[k]=(why[k]||0)+1;}}});
+  const row=(a,b)=>'<tr><td>'+esc(a)+'</td><td class="n">'+b+'</td></tr>';
+  $('#resumo').innerHTML='<div class="card"><h3>Números para o fluxograma</h3><div class="scroll"><table>'
+    +Object.entries(srcs).map(([s,n])=>row('Registros da fonte '+s,n)).join('')
+    +row('Registros importados',S.records.length)+row('Duplicatas removidas',S.records.length-act.length)+row('Registros para triar',act.length)
+    +row('Decididos por '+(S.reviewer||'(sem nome)'),c.I+c.D+c.E)+row('Incluir',c.I)+row('Dúvida',c.D)+row('Excluir',c.E)
+    +Object.entries(why).sort().map(([k,n])=>row('Excluir · '+k+' '+reasonText(k),n)).join('')
+    +row('Seguem para texto completo (incluir + dúvida)',c.I+c.D)+row('Sem decisão',act.length-c.I-c.D-c.E)+'</table></div>'
+    +'<p class="muted">Uma fonte somada a outra depois da deduplicação conta nas duas linhas de fonte.</p></div>';
+}
+function renderProj(){$('#hl-inc').value=S.hlInc;$('#hl-exc').value=S.hlExc;$('#reasons').value=S.reasons.map(x=>x[0]+' | '+x[1]).join('\n');$('#p-clear').textContent=view.clearAsk?'Confirmar: apagar tudo deste navegador':'Apagar projeto deste navegador';}
+function renderAll(){
+  document.querySelectorAll('.tabs button').forEach(b=>b.setAttribute('aria-selected',b.dataset.tab===view.tab));
+  document.querySelectorAll('.tab').forEach(s=>s.classList.toggle('on',s.id==='t-'+view.tab));
+  renderTop();
+  if(view.tab==='triagem'){renderFilters();renderList();}
+  if(view.tab==='dup')renderDup();
+  if(view.tab==='cmp')renderCmp();
+  if(view.tab==='resumo')renderResumo();
+  if(view.tab==='proj')renderProj();
+}
+
+/* ---------- eventos ---------- */
+document.querySelector('.tabs').addEventListener('click',e=>{const b=e.target.closest('button');if(b){view.tab=b.dataset.tab;renderAll();}});
+$('#rev').addEventListener('change',e=>{S.reviewer=e.target.value.trim();touch();renderAll();});
+$('#file').addEventListener('change',e=>{const f=[...e.target.files];e.target.value='';if(f.length)importFiles(f);});
+$('#exp').addEventListener('click',()=>{if(!S.records.length){flash('Não há registros para exportar.');return;}download('rastreio_'+(strip(S.reviewer).replace(/\W+/g,'_')||'sem_nome')+'_'+stamp()+'.csv',buildCSV(false),'text/csv;charset=utf-8');});
+$('#blindbtn').addEventListener('click',()=>{if(S.blind&&!view.unblindAsk){view.unblindAsk=true;renderTop();return;}S.blind=!S.blind;view.unblindAsk=false;if(S.blind&&view.filter==='conf')view.filter='todos';touch();renderAll();});
+$('#f-status').addEventListener('change',e=>{view.filter=e.target.value;view.page=0;view.cur=null;renderList();});
+$('#f-src').addEventListener('change',e=>{view.src=e.target.value;view.page=0;view.cur=null;renderList();});
+$('#f-ai').addEventListener('change',e=>{view.ai=e.target.value;view.page=0;view.cur=null;renderList();});
+$('#f-abs').addEventListener('change',e=>{view.abs=e.target.checked;view.page=0;view.cur=null;renderList();});
+let qT=null;$('#f-q').addEventListener('input',e=>{clearTimeout(qT);qT=setTimeout(()=>{view.q=e.target.value;view.page=0;view.cur=null;renderList();},300);});
+$('#items').addEventListener('click',e=>{const li=e.target.closest('li');if(li){view.cur=li.dataset.id;renderList();}});
+$('#items').addEventListener('keydown',e=>{if(e.key==='Enter'){const li=e.target.closest('li');if(li){view.cur=li.dataset.id;renderList();}}});
+const turn=d=>{const pages=Math.max(1,Math.ceil(view.ids.length/PAGE));view.page=Math.max(0,Math.min(pages-1,view.page+d));view.cur=view.ids[view.page*PAGE]||null;renderList();};
+$('#pg-prev').addEventListener('click',()=>turn(-1));$('#pg-next').addEventListener('click',()=>turn(1));
+$('#detail').addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;
+  if(b.dataset.d){const k=b.dataset.d;if(k==='U')decide(null);else decide(k,k==='E'?($('#d-reason').value||undefined):undefined);}
+  else if(b.dataset.f){const k=b.dataset.f;setFinal(k==='U'?null:k,$('#f-reason').value);}
+  else if(b.id==='undup'){const r=byId.get(view.cur);r.dup=null;touch(true);renderAll();}});
+$('#detail').addEventListener('change',e=>{const t=e.target;
+  if(t.id==='d-reason'){if(t.value)decide('E',t.value);}
+  else if(t.id==='d-labels')setField('labels',t.value);else if(t.id==='d-note')setField('note',t.value);
+  else if(t.id==='f-reason'){const f=S.final[view.cur];if(f&&f.d==='E'){f.r=t.value;touch();}}});
+document.addEventListener('keydown',e=>{
+  if(view.tab!=='triagem'||e.ctrlKey||e.metaKey||e.altKey||/^(INPUT|TEXTAREA|SELECT)$/.test(e.target.tagName))return;
+  const k=e.key.toLowerCase(),i=view.ids.indexOf(view.cur);
+  if(k==='i')decide('I');else if(k==='d')decide('D');else if(k==='e')decide('E');else if(k==='u')decide(null);
+  else if(/^[1-9]$/.test(k)&&S.reasons[+k-1])decide('E',S.reasons[+k-1][0]);
+  else if((k==='j'||k==='arrowdown')&&i<view.ids.length-1){view.cur=view.ids[i+1];renderList();}
+  else if((k==='k'||k==='arrowup')&&i>0){view.cur=view.ids[i-1];renderList();}
+  else return; e.preventDefault();});
+$('#b-find').addEventListener('click',()=>{findDups();renderDup();flash(view.groups.length?view.groups.length+' grupos de possíveis duplicatas.':'Nenhuma duplicata encontrada.');});
+$('#b-resA').addEventListener('click',()=>resolveLevel(1));$('#b-resB').addEventListener('click',()=>resolveLevel(2));
+$('#b-undo').addEventListener('click',()=>{S.records.forEach(r=>{r.dup=null;});S.notDup={};view.groups=[];touch(true);renderAll();flash('Marcações de duplicata desfeitas. Campos já copiados para o registro mantido continuam nele.');});
+$('#groups').addEventListener('click',e=>{const b=e.target.closest('button[data-g]');if(!b)return;const g=view.groups[+b.dataset.g];
+  if(b.dataset.act==='yes'){const pick=document.querySelector('input[name="g'+b.dataset.g+'"]:checked');resolveGroup(g,pick?pick.value:prefer(g.ids));}
+  else for(let i=0;i<g.ids.length;i++)for(let j=i+1;j<g.ids.length;j++)S.notDup[pairKey(g.ids[i],g.ids[j])]=1;
+  findDups();touch(true);renderAll();});
+$('#cmp').addEventListener('change',e=>{if(e.target.id==='cmpA')view.cmpA=e.target.value;if(e.target.id==='cmpB')view.cmpB=e.target.value;renderCmp();});
+$('#cmp').addEventListener('click',e=>{
+  if(e.target.id==='c-see'){view.filter='conf';view.tab='triagem';view.cur=null;view.page=0;renderAll();}
+  if(e.target.id==='c-final'){let n=0;for(const r of S.records){if(r.dup||S.final[r.id])continue;const a=getDec(view.cmpA,r),b=getDec(view.cmpB,r);if(a&&b&&a.d===b.d){S.final[r.id]={d:a.d,r:a.d==='E'?(a.r===b.r?a.r:''):'',note:''};n++;}}touch();renderCmp();flash(n+' decisões finais gravadas.');}});
+$('#p-save').addEventListener('click',()=>download('projeto_triador_'+stamp()+'.json',JSON.stringify(S),'application/json'));
+$('#p-blind').addEventListener('click',()=>download('base_cega_'+stamp()+'.csv',buildCSV(true),'text/csv;charset=utf-8'));
+$('#p-clear').addEventListener('click',async()=>{if(!view.clearAsk){view.clearAsk=true;renderProj();return;}view.clearAsk=false;S.records=[];S.dec={};S.final={};S.notDup={};S.log=[];S.sample=false;reindex();view.cur=null;view.groups=[];
+  try{const db=await idb();const tx=db.transaction('kv','readwrite');tx.objectStore('kv').clear();}catch(e){} renderAll();flash('Projeto apagado deste navegador.');});
+$('#hl-inc').addEventListener('change',e=>{S.hlInc=e.target.value;buildHl();touch();});
+$('#hl-exc').addEventListener('change',e=>{S.hlExc=e.target.value;buildHl();touch();});
+$('#reasons').addEventListener('change',e=>{const rs=e.target.value.split('\n').map(l=>l.split('|').map(x=>x.trim())).filter(x=>/^E\d+$/i.test(x[0])&&x[1]).map(x=>[x[0].toUpperCase(),x[1]]);if(rs.length){S.reasons=rs;touch();}else flash('Nenhum motivo válido: use o formato E1 | texto.');renderProj();});
+window.addEventListener('beforeunload',()=>{if(saveT){clearTimeout(saveT);saveLocal();}});
+
+/* ---------- PWA: funciona sem internet depois da primeira visita ---------- */
+if('serviceWorker' in navigator&&(location.protocol==='https:'||location.hostname==='localhost'||location.hostname==='127.0.0.1')){
+  window.addEventListener('load',()=>{navigator.serviceWorker.register('sw.js').catch(()=>{});});
+}
+
+/* ---------- início ---------- */
+const SAMPLE=[
+ ['Exemplo 1: Pain in cervical dystonia: a cross-sectional study of 120 patients','Silva','2021','Mov Disord Example','Chronic neck pain was reported by 84 of 120 patients (70%).'],
+ ['Exemplo 2: Botulinum toxin for blepharospasm: a randomized trial','Costa','2019','Neurology Example','Ocular pain was a secondary outcome.'],
+ ['Exemplo 3: Dystonia in Parkinson disease: a review','Souza','2018','Rev Example','This review summarizes off-period dystonia.'],
+ ['Exemplo 4: A case report of painful hemidystonia after stroke','Lima','2016','Case Rep Example','We describe one patient.'],
+ ['Exemplo 5: Non-motor symptoms in focal dystonia','Rocha','2022','J Example','Non-motor symptoms were assessed with a questionnaire; pain was frequent.']];
+(async()=>{
+  const had=await loadLocal();
+  if(!had||!S.records.length){S.records=SAMPLE.map((x,i)=>mkRec({title:x[0],authors:x[1],year:x[2],journal:x[3],abstract:x[4]},'EXEMPLO',false));S.sample=true;}
+  reindex();buildHl();renderAll();
+  if(S.sample)flash('Estes cinco registros são exemplos inventados. Eles somem quando você importar um arquivo.');
+})();
+</script>
+</body>
+</html>

@@ -1,0 +1,8 @@
+# Dados da revisão não entram neste repositório público
+*.csv
+*.tsv
+*.ris
+*.nbib
+projeto_triador_*.json
+dados/
+.DS_Store
